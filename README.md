@@ -100,3 +100,4 @@ artweb/
 ├── schema.sql       # D1 tables & indexes
 └── wrangler.toml    # Cloudflare config (assets, D1 binding)
 ```
+
