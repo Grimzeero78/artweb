@@ -933,7 +933,7 @@
 
   <!-- HERO with isaacbridgetart keyword -->
   <section id="hero" class="relative h-screen min-h-[700px] w-full overflow-hidden">
-    <div class="absolute inset-0"><div class="rf ac"><img src="/img/hero/hero-1.jpg" class="hero-img" alt="Isaac Bridget stencil art studio" fetchpriority="high"></div><div class="rf"><img src="/img/hero/hero-2.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-3.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-4.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-5.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-6.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-7.jpg" class="hero-img" alt=""></div></div>
+    <div class="absolute inset-0" id="heroStack"><div class="rf ac"><img src="/img/hero/hero-1.jpg" class="hero-img" alt="Isaac Bridget stencil art studio" fetchpriority="high"></div><div class="rf"><img src="/img/hero/hero-2.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-3.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-4.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-5.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-6.jpg" class="hero-img" alt=""></div><div class="rf"><img src="/img/hero/hero-7.jpg" class="hero-img" alt=""></div></div>
     <div class="hov"></div><div class="sl"></div>
     <div class="relative z-10 h-full max-w-[1600px] mx-auto px-6 lg:px-10 flex flex-col justify-end pb-24 pt-32">
       <div class="rv iv max-w-5xl ml-auto text-right hero-center">
@@ -947,7 +947,7 @@
       </div>
       <div class="mt-10 flex flex-col lg:flex-row lg:items-end lg:justify-end gap-6">
         <a href="#gallery" class="inline-flex items-center gap-3 fh text-sm tracking-[.15em] uppercase bg-[var(--ac)] text-black px-7 py-3.5 hover:bg-[var(--acb)] transition-colors pbtn w-fit ml-auto lg:ml-0"><span>Explore Available Works</span><i class="fas fa-arrow-down"></i></a>
-        <div class="flex items-center gap-6 max-w-sm w-full lg:w-auto"><div class="fm text-[10px] text-[var(--mt)] tracking-[.2em]"><span id="chN">01</span> / 07</div><div class="flex-1 pbar"><div class="pbf" id="rProg"></div></div><div class="fm text-[10px] text-[var(--ac)] tracking-[.2em]">REEL</div></div>
+        <div class="flex items-center gap-6 max-w-sm w-full lg:w-auto"><div class="fm text-[10px] text-[var(--mt)] tracking-[.2em]"><span id="chN">01</span> / <span id="chT">07</span></div><div class="flex-1 pbar"><div class="pbf" id="rProg"></div></div><div class="fm text-[10px] text-[var(--ac)] tracking-[.2em]">REEL</div></div>
       </div>
     </div>
     <div class="absolute bottom-0 left-0 right-0 border-t border-white/5 bg-black/60 backdrop-blur-sm py-3 overflow-hidden z-10"><div class="mqt fd text-sm tracking-[.25em] text-[var(--svd)]"><span class="px-8">HAND CUT STENCILS</span><span class="text-[var(--ac)]">/</span><span class="px-8">MULTI LAYER PROCESS</span><span class="text-[var(--ac)]">/</span><span class="px-8">ORIGINAL WORKS ONLY</span><span class="text-[var(--ac)]">/</span><span class="px-8">NO PRINTS NO REPRODUCTIONS</span><span class="text-[var(--ac)]">/</span><span class="px-8">EACH PIECE IS ONE OF ONE</span><span class="text-[var(--ac)]">/</span><span class="px-8">HAND CUT STENCILS</span><span class="text-[var(--ac)]">/</span><span class="px-8">MULTI LAYER PROCESS</span><span class="text-[var(--ac)]">/</span><span class="px-8">ORIGINAL WORKS ONLY</span><span class="text-[var(--ac)]">/</span><span class="px-8">NO PRINTS NO REPRODUCTIONS</span><span class="text-[var(--ac)]">/</span><span class="px-8">EACH PIECE IS ONE OF ONE</span><span class="text-[var(--ac)]">/</span></div></div>
@@ -1508,13 +1508,16 @@
     }
 
     // ============================================================
-    // HERO REEL — smooth crossfade. All images are preloaded before
-    // the rotation starts, so slides never pop in or stutter.
+    // HERO REEL — smooth crossfade. The slide list is loaded from
+    // /api/hero so the /admin "Hero images" tab controls what shows
+    // here. The 7 static slides below are the instant first paint
+    // and the offline fallback if the API ever fails.
     // ============================================================
-    var rSlides = document.querySelectorAll('.rf'),
-      rIdx = 0,
-      rTimer = null;
     var HERO_MS = 6000;
+    var rSlides = Array.prototype.slice.call(document.querySelectorAll('#heroStack .rf')),
+      rIdx = 0,
+      rTimer = null,
+      reelStarted = false;
 
     function restartProg() {
       var p = document.getElementById('rProg');
@@ -1532,14 +1535,38 @@
       restartProg();
     }
 
+    function rebuildHero(list) {
+      var stack = document.getElementById('heroStack');
+      if (!stack || !list || !list.length) return;
+      stack.innerHTML = '';
+      list.forEach(function(h, i) {
+        var d = document.createElement('div');
+        d.className = 'rf' + (i === 0 ? ' ac' : '');
+        var im = document.createElement('img');
+        im.className = 'hero-img';
+        im.src = h.img;
+        im.alt = i === 0 ? 'Isaac Bridget stencil art studio' : '';
+        if (i > 0) im.loading = 'lazy';
+        d.appendChild(im);
+        stack.appendChild(d);
+      });
+      rSlides = Array.prototype.slice.call(stack.querySelectorAll('.rf'));
+      rIdx = 0;
+      var t = document.getElementById('chT');
+      if (t) t.textContent = String(rSlides.length).padStart(2, '0');
+    }
+
     function startReel() {
-      var imgs = Array.prototype.slice.call(document.querySelectorAll('.rf img'));
-      var pending = imgs.length;
-      var started = false;
+      if (reelStarted || !rSlides.length) return;
+      reelStarted = true;
+      var imgs = rSlides.map(function(s) { return s.querySelector('img'); }).filter(Boolean);
+      var need = Math.min(3, imgs.length); /* start once the first few are ready */
+      var ready = 0;
+      var startedShow = false;
 
       function kick() {
-        if (started || !rSlides.length) return;
-        started = true;
+        if (startedShow || !rSlides.length) return;
+        startedShow = true;
         restartProg();
         rTimer = setInterval(function() {
           rIdx = (rIdx + 1) % rSlides.length;
@@ -1548,14 +1575,25 @@
       }
 
       imgs.forEach(function(img) {
-        if (img.complete && img.naturalWidth > 0) { pending--; return; }
-        img.addEventListener('load', function() { pending--; if (pending <= 0) kick(); });
-        img.addEventListener('error', function() { pending--; if (pending <= 0) kick(); });
+        if (img.complete && img.naturalWidth > 0) { ready++; return; }
+        img.addEventListener('load', function() { ready++; if (ready >= need) kick(); });
+        img.addEventListener('error', function() { ready++; if (ready >= need) kick(); });
       });
-      if (pending <= 0) kick();
-      // Safety: never wait more than 3s even on a slow connection
-      setTimeout(kick, 3000);
+      if (ready >= need) kick();
+      // Safety: never wait more than 2.5s even on a slow connection
+      setTimeout(kick, 2500);
     }
+
+    // Load the admin-managed reel, then start. Falls back to the
+    // built-in static reel if /api/hero is unavailable.
+    try {
+      fetch('/api/hero')
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(j) { if (j && j.hero && j.hero.length) rebuildHero(j.hero); })
+        .catch(function() {})
+        .then(function() { startReel(); });
+    } catch (e) { startReel(); }
+    setTimeout(startReel, 2500); /* safety if the API hangs */
 
     function ld() {
       art = JSON.parse(JSON.stringify(defArt)).filter(function(a) { return a.title; });

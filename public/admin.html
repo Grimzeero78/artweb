@@ -55,7 +55,8 @@
     .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; }
     .f { margin-bottom:14px; }
     .row { display:flex; gap:14px; align-items:center; background:var(--card2); border:1px solid var(--bd); padding:12px 14px; margin-bottom:10px; }
-    .row img.th { width:56px; height:70px; object-fit:cover; background:#000; border:1px solid var(--bdl); }
+    .row img.th { width:84px; height:105px; object-fit:cover; background:#000; border:1px solid var(--bdl); cursor:zoom-in; }
+    .row img.th.h { width:120px; height:68px; }
     .row .info { flex:1; min-width:0; }
     .row .t { font-weight:700; font-size:15px; }
     .row .m { font-size:11px; color:var(--mt); margin-top:3px; }
@@ -111,7 +112,8 @@
   <!-- DASHBOARD -->
   <div id="dash">
     <div class="tabs">
-      <button class="tab on" data-tab="artworks"><i class="fas fa-palette"></i> Artworks</button>
+      <button class="tab on" data-tab="artworks"><i class="fas fa-palette"></i> Gallery</button>
+      <button class="tab" data-tab="hero"><i class="fas fa-images"></i> Hero images</button>
       <button class="tab" data-tab="messages"><i class="fas fa-inbox"></i> Messages <span id="unreadCt" class="badge b-new" style="display:none;margin-left:6px"></span></button>
       <button class="tab" id="logoutBtn" style="margin-left:auto"><i class="fas fa-right-from-bracket"></i> Log out</button>
     </div>
@@ -131,14 +133,18 @@
           <div class="grid3">
             <div class="f"><label>Price (KSH)</label><input id="fPrice" type="number" min="0" step="1" placeholder="478"></div>
             <div class="f"><label>Size</label><input id="fSz" placeholder="60 x 80 cm"></div>
-            <div class="f"><label>Year</label><input id="fYr" placeholder="2026"></div>
+            <div class="f"><label>Status</label>
+              <select id="fAv"><option value="1">Available</option><option value="2">Booked</option><option value="0">Sold</option></select>
+            </div>
           </div>
           <div class="grid3">
             <div class="f"><label>Medium</label><input id="fMd" placeholder="Spray paint on plywood"></div>
             <div class="f"><label>Layers</label><input id="fLy" placeholder="2 layers"></div>
-            <div class="f"><label>Status</label>
-              <select id="fAv"><option value="1">Available</option><option value="2">Booked</option><option value="0">Sold</option></select>
-            </div>
+            <div class="f"><label>Year</label><input id="fYr" placeholder="2026"></div>
+          </div>
+          <div class="grid2">
+            <div class="f"><label>Order in gallery</label><input id="fSort" type="number" step="1" placeholder="1 = shows first"></div>
+            <div class="f" style="display:flex; align-items:flex-end"><div class="hint" style="margin-bottom:12px">Lower number = earlier in the gallery. Bookings and sold pieces are highlighted on the site.</div></div>
           </div>
           <div class="f">
             <label>Picture</label>
@@ -161,6 +167,22 @@
       <div class="card">
         <h2>Gallery (<span id="artCt">0</span>)</h2>
         <div id="artList"><div class="empty">Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- HERO PANEL -->
+    <div class="panel" id="p-hero">
+      <div class="card">
+        <h2>Hero slideshow (<span id="heroCt">0</span>)</h2>
+        <div class="hint" style="margin:0 0 16px">These are the big background photos cycling on the front page. The first one opens the site. Use the arrows to change the order — changes appear on the site within seconds.</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
+          <button type="button" class="btn sm" id="hUpBtn"><i class="fas fa-upload"></i> Add image</button>
+          <input type="file" id="hImgFile" accept="image/*" style="display:none">
+          <input id="hUrl" placeholder="or paste an image link (https://...)" style="flex:1; min-width:200px; width:auto">
+          <button type="button" class="btn ghost sm" id="hAddUrl"><i class="fas fa-link"></i> Add link</button>
+        </div>
+        <div class="hint" style="margin:0 0 14px">Phone photos are resized automatically. Wide landscape pictures look best.</div>
+        <div id="heroList"><div class="empty">Loading...</div></div>
       </div>
     </div>
 
@@ -198,6 +220,26 @@
     try { j = await r.json(); } catch (e) {}
     if (!r.ok) throw new Error((j && j.error) ? j.error : ('Request failed (' + r.status + ')'));
     return j;
+  }
+
+  // FIX: this helper used to live inside loadMessages(), so loadArtworks()
+  // crashed with "mkBtn is not defined" and the gallery list never rendered.
+  // It now lives at top level where every panel can use it.
+  function mkBtn(label, icon, cls, fn) {
+    var b = document.createElement('button'); b.className = 'btn sm ' + cls;
+    b.innerHTML = '<i class="fas fa-' + icon + '"></i> ' + label;
+    b.addEventListener('click', fn); return b;
+  }
+
+  // Shared: read a file, downscale to max 1400px and return a JPEG data URL
+  // small enough for the D1 upload endpoint.
+  async function resizeToDataUrl(file) {
+    var bmp = await createImageBitmap(file);
+    var scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+    var c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.82);
   }
 
   /* ---------- auth ---------- */
@@ -242,6 +284,7 @@
       t.classList.add('on');
       $('p-' + t.dataset.tab).classList.add('on');
       if (t.dataset.tab === 'messages') loadMessages();
+      if (t.dataset.tab === 'hero') loadHero();
     });
   });
   document.querySelectorAll('.tab[data-mf]').forEach(function(t) {
@@ -260,12 +303,7 @@
     $('upBtn').disabled = true;
     toast('Processing image...', false);
     try {
-      var bmp = await createImageBitmap(file);
-      var scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
-      var c = document.createElement('canvas');
-      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      var dataUrl = c.toDataURL('image/jpeg', 0.82);
+      var dataUrl = await resizeToDataUrl(file);
       var j = await api('/api/admin/upload', { method:'POST', body:{ name: file.name, data: dataUrl } });
       $('fImg').value = j.url;
       $('imgPrev').src = j.url; $('imgPrev').style.display = 'block';
@@ -302,7 +340,8 @@
       title: $('fTitle').value, cat: $('fCat').value,
       price: Number($('fPrice').value || 0), sz: $('fSz').value, yr: $('fYr').value,
       md: $('fMd').value, ly: $('fLy').value,
-      av: Number($('fAv').value), img: $('fImg').value, descr: $('fDescr').value
+      av: Number($('fAv').value), img: $('fImg').value, descr: $('fDescr').value,
+      sort: Number($('fSort').value || 0)
     };
     try {
       if (editingId) await api('/api/admin/artworks/' + editingId, { method:'POST', body: body });
@@ -324,6 +363,8 @@
         var div = document.createElement('div'); div.className = 'row';
         var img = document.createElement('img'); img.className = 'th';
         img.src = a.img || 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="56" height="70"><rect width="56" height="70" fill="#111"/></svg>');
+        img.title = 'Click to view full size';
+        img.addEventListener('click', function() { if (a.img) window.open(a.img, '_blank'); });
         var info = document.createElement('div'); info.className = 'info';
         var t = document.createElement('div'); t.className = 't'; t.textContent = a.title;
         var m = document.createElement('div'); m.className = 'm';
@@ -352,6 +393,7 @@
           $('fId').value = a.id; $('fTitle').value = a.title; $('fCat').value = a.cat;
           $('fPrice').value = a.price; $('fSz').value = a.sz; $('fYr').value = a.yr;
           $('fMd').value = a.md; $('fLy').value = a.ly; $('fAv').value = String(a.av);
+          $('fSort').value = a.sort || 0;
           $('fImg').value = a.img; $('fDescr').value = a.desc;
           if (a.img) { $('imgPrev').src = a.img; $('imgPrev').style.display = 'block'; } else { $('imgPrev').style.display = 'none'; }
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -368,6 +410,92 @@
       toast(e.message, true);
     }
   }
+
+  /* ---------- hero slideshow ---------- */
+  var heroData = [];
+
+  async function loadHero() {
+    try {
+      var j = await api('/api/admin/hero');
+      heroData = j.hero || [];
+      $('heroCt').textContent = heroData.length;
+      if (!heroData.length) { $('heroList').innerHTML = '<div class="empty">No hero images — add one above</div>'; return; }
+      $('heroList').innerHTML = '';
+      heroData.forEach(function(h, i) {
+        var div = document.createElement('div'); div.className = 'row';
+        var img = document.createElement('img'); img.className = 'th h';
+        img.src = h.img;
+        img.title = 'Click to view full size';
+        img.addEventListener('click', function(){ window.open(h.img, '_blank'); });
+        var info = document.createElement('div'); info.className = 'info';
+        var t = document.createElement('div'); t.className = 't';
+        t.textContent = (i + 1) + ' / ' + heroData.length + (i === 0 ? '  ·  opens the site' : '');
+        var m = document.createElement('div'); m.className = 'm'; m.textContent = h.img;
+        info.appendChild(t); info.appendChild(m);
+        var acts = document.createElement('div'); acts.className = 'acts';
+        acts.appendChild(mkBtn('', 'arrow-up', 'ghost', async function() {
+          if (i === 0) return;
+          await moveHero(i, -1);
+        }));
+        acts.appendChild(mkBtn('', 'arrow-down', 'ghost', async function() {
+          if (i === heroData.length - 1) return;
+          await moveHero(i, 1);
+        }));
+        acts.appendChild(mkBtn('Delete', 'trash', 'danger', async function() {
+          if (!confirm('Remove this image from the hero slideshow?')) return;
+          try { await api('/api/admin/hero/' + h.id, { method:'DELETE' }); toast('Removed ✓'); loadHero(); }
+          catch (e) { toast(e.message, true); }
+        }));
+        div.appendChild(img); div.appendChild(info); div.appendChild(acts);
+        $('heroList').appendChild(div);
+      });
+    } catch (e) {
+      $('heroList').innerHTML = '';
+      toast(e.message, true);
+    }
+  }
+
+  async function moveHero(idx, dir) {
+    var ids = heroData.map(function(x){ return x.id; });
+    var j = idx + dir;
+    if (j < 0 || j >= ids.length) return;
+    var tmp = ids[idx]; ids[idx] = ids[j]; ids[j] = tmp;
+    try {
+      await api('/api/admin/hero/reorder', { method:'POST', body:{ ids: ids } });
+      loadHero();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function addHero(imgUrl) {
+    try {
+      await api('/api/admin/hero', { method:'POST', body:{ img: imgUrl } });
+      toast('Hero image added ✓');
+      loadHero();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  $('hUpBtn').addEventListener('click', function(){ $('hImgFile').click(); });
+  $('hImgFile').addEventListener('change', async function() {
+    var file = this.files[0];
+    if (!file) return;
+    $('hUpBtn').disabled = true;
+    toast('Processing image...', false);
+    try {
+      var dataUrl = await resizeToDataUrl(file);
+      var j = await api('/api/admin/upload', { method:'POST', body:{ name: file.name, data: dataUrl } });
+      await addHero(j.url);
+    } catch (e) {
+      toast(e.message, true);
+    }
+    $('hUpBtn').disabled = false;
+    this.value = '';
+  });
+  $('hAddUrl').addEventListener('click', function() {
+    var u = $('hUrl').value.trim();
+    if (!u) { toast('Paste an image link first', true); return; }
+    $('hUrl').value = '';
+    addHero(u);
+  });
 
   /* ---------- messages ---------- */
   async function loadMessages(filter) {
@@ -399,11 +527,6 @@
         body.textContent = parts.join('\n') || '(no message)';
         var meta = document.createElement('div'); meta.className = 'hint'; meta.textContent = x.created_at;
         var acts = document.createElement('div'); acts.className = 'acts';
-        function mkBtn(label, icon, cls, fn) {
-          var b = document.createElement('button'); b.className = 'btn sm ' + cls;
-          b.innerHTML = '<i class="fas fa-' + icon + '"></i> ' + label;
-          b.addEventListener('click', fn); return b;
-        }
         if (x.status === 'new') acts.appendChild(mkBtn('Mark read', 'envelope-open', 'ghost', async function(){ await api('/api/admin/messages/'+x.id,{method:'POST',body:{status:'read'}}).catch(function(e){toast(e.message,true)}); loadMessages(filter); }));
         if (x.type === 'booking' && x.artwork_id) {
           acts.appendChild(mkBtn('Piece → Sold', 'tag', 'ghost', async function(){

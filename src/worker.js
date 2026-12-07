@@ -7,6 +7,7 @@
  *   POST /api/contact       → save a contact message
  *   POST /api/book          → save an artwork booking request
  *   GET  /api/artworks      → gallery artworks (public)
+ *   GET  /api/hero          → front-page hero slideshow images (public)
  *   GET  /img/<key>         → uploaded images
  *
  * Admin routes (cookie session, login at /admin):
@@ -14,6 +15,7 @@
  *   POST /api/admin/logout
  *   GET  /api/admin/session → auth check
  *   GET  /api/admin/artworks / POST create / POST :id update / DELETE :id
+ *   GET  /api/admin/hero    / POST add    / POST :id update / DELETE :id / POST reorder
  *   GET  /api/admin/messages / POST :id status / DELETE :id
  *   POST /api/admin/upload  → { name, data(base64) } stores image in D1
  *
@@ -287,6 +289,68 @@ function artworkFields(d, partial, existing) {
 }
 
 /* ============================================================
+   HERO SLIDESHOW (front page, managed from /admin → Hero images)
+   The table self-creates on first use and is seeded with the
+   built-in reel. Seeding happens ONLY at table creation, so rows
+   the admin deletes stay deleted.
+   ============================================================ */
+
+const HERO_SEED = [
+  '/img/hero/hero-1.jpg',  // monk, orange robe
+  '/img/hero/hero-2.jpg',  // sunset mountain meadow
+  '/img/hero/hero-3.jpg',  // alpine lake
+  '/img/hero/hero-4.jpg',  // countryside fence
+  '/img/hero/hero-5.jpg',  // hikers at pond
+  '/img/hero/hero-6.jpg',  // Christ the Redeemer
+  '/img/hero/hero-7.jpg',  // moto racing
+  '/img/hero/hero-8.jpg',  // football boots
+  '/img/hero/hero-9.jpg',  // eagle in flight
+  '/img/hero/hero-10.jpg', // F-22 air refuel
+  '/img/hero/hero-11.jpg', // '69 Camaro
+  '/img/hero/hero-12.jpg', // leopard
+];
+
+let heroTableReady = false;
+
+async function ensureHero(env) {
+  if (heroTableReady) return;
+  try {
+    await env.DB.prepare(`SELECT id FROM hero_images LIMIT 1`).first();
+    heroTableReady = true;
+    return;
+  } catch (e) {
+    // Table does not exist yet → create it and seed the built-in reel.
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS hero_images (
+           id         INTEGER PRIMARY KEY AUTOINCREMENT,
+           img        TEXT NOT NULL,
+           sort       INTEGER NOT NULL DEFAULT 0,
+           created_at TEXT NOT NULL DEFAULT (datetime('now'))
+         )`
+      ).run();
+      await env.DB.batch(
+        HERO_SEED.map((img, i) =>
+          env.DB.prepare(`INSERT OR IGNORE INTO hero_images (id, img, sort) VALUES (?1, ?2, ?3)`).bind(i + 1, img, i + 1)
+        )
+      );
+      heroTableReady = true;
+    } catch (e2) {
+      console.error('hero table setup failed:', e2 && e2.message);
+      throw e2;
+    }
+  }
+}
+
+function heroImgField(d) {
+  const img = text(d.img, 600);
+  if (!img || (!img.startsWith('/img/') && !/^https?:\/\//.test(img))) {
+    throw httpError('Image must be an uploaded file or a URL', 400);
+  }
+  return img;
+}
+
+/* ============================================================
    MAIN ROUTER
    ============================================================ */
 
@@ -331,6 +395,14 @@ export default {
           .prepare(`SELECT * FROM artworks ORDER BY sort, id`)
           .all();
         return json({ ok: true, artworks: (results || []).map(artworkOut) });
+      }
+
+      if (path === '/api/hero' && request.method === 'GET') {
+        await ensureHero(env);
+        const { results } = await env.DB
+          .prepare(`SELECT id, img FROM hero_images ORDER BY sort, id`)
+          .all();
+        return json({ ok: true, hero: results || [] });
       }
 
       if (path === '/api/contact') {
@@ -415,6 +487,61 @@ export default {
           if (request.method === 'DELETE') {
             const res = await env.DB.prepare(`DELETE FROM artworks WHERE id = ?1`).bind(id).run();
             return json({ ok: true, deleted: res.meta.changes });
+          }
+          return fail('Method not allowed', 405);
+        }
+
+        // ---- hero slideshow ----
+        if (path === '/api/admin/hero' && request.method === 'GET') {
+          await ensureHero(env);
+          const { results } = await env.DB
+            .prepare(`SELECT id, img, sort FROM hero_images ORDER BY sort, id`)
+            .all();
+          return json({ ok: true, hero: results || [] });
+        }
+
+        if (path === '/api/admin/hero' && request.method === 'POST') {
+          await ensureHero(env);
+          const d = await readBody(request);
+          const img = heroImgField(d);
+          const top = await env.DB.prepare(`SELECT MAX(sort) AS m FROM hero_images`).first();
+          const res = await env.DB
+            .prepare(`INSERT INTO hero_images (img, sort) VALUES (?1, ?2)`)
+            .bind(img, ((top && top.m) || 0) + 1)
+            .run();
+          return json({ ok: true, id: res.meta.last_row_id });
+        }
+
+        if (path === '/api/admin/hero/reorder' && request.method === 'POST') {
+          await ensureHero(env);
+          const d = await readBody(request);
+          const ids = Array.isArray(d.ids) ? d.ids.map(Number).filter(Number.isFinite) : [];
+          if (!ids.length) return fail('Nothing to reorder');
+          const stmts = ids.map((id, i) =>
+            env.DB.prepare(`UPDATE hero_images SET sort = ?1 WHERE id = ?2`).bind(i + 1, id)
+          );
+          await env.DB.batch(stmts);
+          return json({ ok: true });
+        }
+
+        m = path.match(/^\/api\/admin\/hero\/(\d+)$/);
+        if (m) {
+          const id = Number(m[1]);
+          if (request.method === 'POST' || request.method === 'PUT') {
+            const d = await readBody(request);
+            if (d.img === undefined) return fail('Nothing to update');
+            const img = heroImgField(d);
+            const res = await env.DB
+              .prepare(`UPDATE hero_images SET img = ?1 WHERE id = ?2`)
+              .bind(img, id)
+              .run();
+            if (!res.meta.changes) return fail('Hero image not found', 404);
+            return json({ ok: true });
+          }
+          if (request.method === 'DELETE') {
+            const res = await env.DB.prepare(`DELETE FROM hero_images WHERE id = ?1`).bind(id).run();
+            if (!res.meta.changes) return fail('Hero image not found', 404);
+            return json({ ok: true });
           }
           return fail('Method not allowed', 405);
         }

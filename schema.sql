@@ -54,6 +54,17 @@ CREATE TABLE IF NOT EXISTS artwork_images (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Front-page hero slideshow (managed from /admin → "Hero images",
+-- loaded by the site via GET /api/hero). If this table does not
+-- exist yet, src/worker.js creates and seeds it automatically with
+-- the built-in reel the first time /api/hero is called.
+CREATE TABLE IF NOT EXISTS hero_images (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  img        TEXT NOT NULL,
+  sort       INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Failed login attempts (blocks password brute force)
 CREATE TABLE IF NOT EXISTS login_throttle (
   ip         TEXT NOT NULL,
